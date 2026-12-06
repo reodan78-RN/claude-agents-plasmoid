@@ -1,0 +1,18 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Robert"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Shows running Claude Code sessions, their status and current activity",
+        "Icon": "code-context",
+        "Id": "org.kde.plasma.claudeagents",
+        "License": "MIT",
+        "Name": "Claude Agents",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

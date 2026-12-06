@@ -1,0 +1,152 @@
+import QtQuick
+import QtQuick.Layouts
+import org.kde.plasma.components as PlasmaComponents
+import org.kde.kirigami as Kirigami
+
+PlasmaComponents.ItemDelegate {
+    id: del
+
+    property var session
+    property real now
+    property color statusColor
+    property string statusText
+    property var agoFn
+    property bool showDetails: session.status === "busy"
+
+    readonly property var plan: session.plan || []
+    readonly property int planDone: plan.filter(p => p.status === "completed").length
+    readonly property var planCurrent: plan.find(p => p.status === "in_progress")
+
+    onClicked: showDetails = !showDetails
+
+    contentItem: RowLayout {
+        spacing: Kirigami.Units.largeSpacing
+
+        // Statuspunkt
+        Rectangle {
+            Layout.alignment: Qt.AlignTop
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            width: Kirigami.Units.gridUnit * 0.7
+            height: width
+            radius: width / 2
+            color: del.statusColor
+
+            SequentialAnimation on scale {
+                running: del.session.status === "busy"
+                loops: Animation.Infinite
+                alwaysRunToEnd: true
+                NumberAnimation { to: 1.35; duration: 700; easing.type: Easing.InOutQuad }
+                NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutQuad }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+
+            RowLayout {
+                Layout.fillWidth: true
+                PlasmaComponents.Label {
+                    Layout.fillWidth: true
+                    text: del.session.name
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+                PlasmaComponents.Label {
+                    text: del.statusText
+                    color: del.statusColor
+                    font: Kirigami.Theme.smallFont
+                }
+            }
+
+            PlasmaComponents.Label {
+                Layout.fillWidth: true
+                text: del.session.activity
+                      ? del.session.activity + "  ·  " + del.agoFn(del.session.activityTs)
+                      : "—"
+                elide: Text.ElideRight
+                opacity: 0.85
+            }
+
+            // Plan-Fortschritt
+            RowLayout {
+                Layout.fillWidth: true
+                visible: del.plan.length > 0
+                PlasmaComponents.ProgressBar {
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4
+                    from: 0; to: del.plan.length
+                    value: del.planDone
+                }
+                PlasmaComponents.Label {
+                    Layout.fillWidth: true
+                    text: del.planDone + "/" + del.plan.length
+                          + (del.planCurrent ? " · " + del.planCurrent.content : "")
+                    font: Kirigami.Theme.smallFont
+                    elide: Text.ElideRight
+                    opacity: 0.8
+                }
+            }
+
+            // Subagenten
+            Repeater {
+                model: del.session.subagents || []
+                delegate: RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Kirigami.Icon {
+                        source: "view-process-tree"
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                    }
+                    PlasmaComponents.Label {
+                        Layout.fillWidth: true
+                        text: modelData.description
+                              + (modelData.activity ? " — " + modelData.activity : "")
+                        font: Kirigami.Theme.smallFont
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+
+            // Details (aufklappbar)
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: del.showDetails
+                spacing: 1
+
+                PlasmaComponents.Label {
+                    Layout.fillWidth: true
+                    visible: !!del.session.prompt
+                    text: "Auftrag: " + del.session.prompt
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                    font: Kirigami.Theme.smallFont
+                    opacity: 0.75
+                }
+                Repeater {
+                    model: del.plan
+                    delegate: PlasmaComponents.Label {
+                        Layout.fillWidth: true
+                        text: (modelData.status === "completed" ? "✓ "
+                               : modelData.status === "in_progress" ? "▶ " : "○ ")
+                              + modelData.content
+                        font: Kirigami.Theme.smallFont
+                        opacity: modelData.status === "pending" ? 0.55 : 0.9
+                        elide: Text.ElideRight
+                    }
+                }
+                PlasmaComponents.Label {
+                    Layout.fillWidth: true
+                    text: del.session.cwd
+                          + (del.session.model ? "  ·  " + del.session.model.replace("claude-", "") : "")
+                          + "  ·  PID " + del.session.pid
+                          + "  ·  gestartet " + del.agoFn(del.session.startedAt)
+                    font: Kirigami.Theme.smallFont
+                    elide: Text.ElideMiddle
+                    opacity: 0.6
+                }
+            }
+        }
+    }
+}
