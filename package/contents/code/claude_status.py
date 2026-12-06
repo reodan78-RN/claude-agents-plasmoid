@@ -3,6 +3,7 @@
 import glob
 import json
 import os
+import re
 import time
 
 HOME = os.path.expanduser("~")
@@ -82,6 +83,7 @@ def apply_plan(info, inp):
         plan[inp["start"] - 1]["status"] = "in_progress"
 
 
+CACHE_VERSION = 2
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "claude-agents-plasmoid")
 
 
@@ -121,9 +123,14 @@ def transcript_info(path):
         state = json.load(open(cache_file))
     except Exception:
         state = {}
+    if state.get("v") != CACHE_VERSION:
+        state = {"v": CACHE_VERSION}
     info = state.get("info") or {"activity": "", "activityTs": 0, "prompt": "", "plan": [], "model": ""}
+    info.setdefault("jobs", {})
+    info.setdefault("buckets", {})
     for d in read_new_lines(path, state):
         update_info(info, d)
+    prune(info)
     state["info"] = info
     try:
         tmp = cache_file + ".tmp"
@@ -147,12 +154,32 @@ def update_info(info, d):
             if c.get("type") == "tool_use":
                 info["activity"] = describe_tool(c.get("name", ""), c.get("input"))
                 info["activityTs"] = ts
+                info["buckets"][str(int(ts // 60))] = info["buckets"].get(str(int(ts // 60)), 0) + 1
                 if str(c.get("name", "")).endswith("update_plan"):
                     apply_plan(info, c.get("input") or {})
+                track_job(info, c, ts)
             elif c.get("type") == "text" and c.get("text", "").strip():
                 info["activity"] = "Antwortet: " + short(c["text"], 70)
                 info["activityTs"] = ts
-    elif t == "user" and not d.get("isMeta"):
+    note = None
+    if t == "queue-operation" and d.get("operation") == "enqueue":
+        note = d.get("content")
+    elif (d.get("attachment") or {}).get("type") == "queued_command":
+        note = d["attachment"].get("prompt")
+    if isinstance(note, str) and "<task-notification>" in note:
+        apply_notification(info, note, ts)
+    if t == "user" and isinstance(msg.get("content"), list):
+        for c in msg["content"]:
+            if isinstance(c, dict) and c.get("type") == "tool_result":
+                job = info["jobs"].get(c.get("tool_use_id"))
+                if job:
+                    txt = c.get("content")
+                    if isinstance(txt, list):
+                        txt = " ".join(x.get("text", "") for x in txt if isinstance(x, dict))
+                    m = re.search(r"(?:ID|id|task)[: ]+([a-z0-9]{6,})", str(txt))
+                    if m:
+                        job["taskId"] = m.group(1)
+    if t == "user" and not d.get("isMeta"):
         content = msg.get("content")
         text = ""
         if isinstance(content, str):
@@ -167,6 +194,70 @@ def update_info(info, d):
         text = text.strip()
         if text and not text.startswith("<"):
             info["prompt"] = short(text, 120)
+
+
+def track_job(info, c, ts):
+    """Hintergrundjobs: Bash/Monitor mit run_in_background; TaskStop beendet sie."""
+    name, inp = c.get("name", ""), c.get("input") or {}
+    if name in ("Agent", "Task"):
+        return  # Subagenten werden separat über subagents/ erfasst
+    if name == "TaskStop":
+        tid = inp.get("task_id") or inp.get("shell_id")
+        for j in info["jobs"].values():
+            if j.get("taskId") == tid and j["status"] == "running":
+                j["status"], j["end"] = "stopped", ts
+        return
+    if inp.get("run_in_background") or name == "Monitor":
+        info["jobs"][c.get("id")] = {
+            "kind": "monitor" if name == "Monitor" else "bash",
+            "title": short(inp.get("description") or inp.get("command") or name, 80),
+            "start": ts, "status": "running", "taskId": "",
+        }
+
+
+def apply_notification(info, text, ts):
+    for block in re.findall(r"<task-notification>(.*?)</task-notification>", text, flags=re.S):
+        get = lambda tag: (re.search(rf"<{tag}>(.*?)</{tag}>", block, flags=re.S) or [None, ""])[1].strip()
+        status = get("status")
+        for key, j in info["jobs"].items():
+            if key == get("tool-use-id") or (j.get("taskId") and j["taskId"] == get("task-id")):
+                if status in ("completed", "failed", "killed", "stopped", "cancelled"):
+                    j["status"] = {"completed": "done", "failed": "failed"}.get(status, "stopped")
+                    j["end"] = ts
+
+
+def prune(info):
+    now = time.time()
+    info["buckets"] = {k: v for k, v in info["buckets"].items() if int(k) * 60 > now - 3600}
+    info["jobs"] = {
+        k: j for k, j in info["jobs"].items()
+        if not (j["status"] != "running" and j.get("end", 0) < now - 6 * 3600)
+        and not (j["status"] == "running" and j["start"] < now - 24 * 3600)
+    }
+
+
+def job_list(info, session_id, now):
+    out = []
+    for j in info.get("jobs", {}).values():
+        j = dict(j)
+        # Letzte Zeile der Ausgabe als Lebenszeichen
+        if j.get("taskId"):
+            for f in glob.glob(f"/tmp/claude-{os.getuid()}/*/{session_id}/tasks/{j['taskId']}.output"):
+                try:
+                    with open(f, "rb") as fh:
+                        fh.seek(max(0, os.path.getsize(f) - 400))
+                        lines = fh.read().decode("utf-8", "replace").strip().splitlines()
+                    j["lastOutput"] = short(lines[-1], 80) if lines else ""
+                except OSError:
+                    pass
+        out.append(j)
+    out.sort(key=lambda x: (x["status"] != "running", -x["start"]))
+    return out[:12]
+
+
+def sparkline(info, now, minutes=30):
+    cur = int(now // 60)
+    return [info.get("buckets", {}).get(str(cur - i), 0) for i in range(minutes - 1, -1, -1)]
 
 
 def subagents(session_dir, now):
@@ -235,6 +326,8 @@ def main():
             "activity": ti["activity"],
             "activityTs": ti["activityTs"],
             "prompt": ti["prompt"],
+            "jobs": job_list(ti, sid, now),
+            "spark": sparkline(ti, now),
             "plan": finish_plan(ti["plan"]) if s.get("status") != "busy" else ti["plan"],
             "subagents": subs,
         })

@@ -15,6 +15,7 @@ PlasmoidItem {
     property string error: ""
     readonly property int busyCount: sessions.filter(s => s.status === "busy").length
     readonly property int waitingCount: sessions.filter(s => s.status === "waiting").length
+    readonly property int runningJobs: sessions.reduce((n, s) => n + (s.jobs || []).filter(j => j.status === "running").length, 0)
     readonly property var visibleSessions: Plasmoid.configuration.showIdle
         ? sessions : sessions.filter(s => s.status !== "idle")
     readonly property string scriptPath: Qt.resolvedUrl("../code/claude_status.py").toString().replace("file://", "")
@@ -26,6 +27,7 @@ PlasmoidItem {
     toolTipSubText: sessions.length === 0 ? "Keine aktiven Sessions"
         : busyCount + " arbeiten, " + waitingCount + " warten, "
           + (sessions.length - busyCount - waitingCount) + " untätig"
+          + (runningJobs > 0 ? ", " + runningJobs + " Hintergrundjobs" : "")
 
     function statusColor(st) {
         if (st === "busy") return Kirigami.Theme.positiveTextColor
@@ -120,25 +122,34 @@ PlasmoidItem {
         Layout.minimumWidth: Kirigami.Units.gridUnit * 22
         Layout.preferredWidth: Kirigami.Units.gridUnit * 28
         Layout.minimumHeight: Kirigami.Units.gridUnit * 12
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 26
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 30
 
         header: PlasmaExtras.PlasmoidHeading {
-            RowLayout {
+            ColumnLayout {
                 anchors.fill: parent
-                Kirigami.Heading {
+                spacing: Kirigami.Units.smallSpacing
+                RowLayout {
+                    Layout.fillWidth: true
+                    Kirigami.Heading {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: Kirigami.Units.smallSpacing
+                        level: 1
+                        text: "Claude-Agenten"
+                    }
+                    PlasmaComponents.ToolButton {
+                        icon.name: "view-refresh"
+                        onClicked: executable.run()
+                        PlasmaComponents.ToolTip { text: "Aktualisieren" }
+                    }
+                }
+                StatusBar {
                     Layout.fillWidth: true
                     Layout.leftMargin: Kirigami.Units.smallSpacing
-                    level: 1
-                    text: "Claude-Agenten"
-                }
-                PlasmaComponents.Label {
-                    text: root.busyCount + " aktiv · " + root.sessions.length + " gesamt"
-                    opacity: 0.7
-                }
-                PlasmaComponents.ToolButton {
-                    icon.name: "view-refresh"
-                    onClicked: executable.run()
-                    PlasmaComponents.ToolTip { text: "Aktualisieren" }
+                    Layout.rightMargin: Kirigami.Units.smallSpacing
+                    busy: root.busyCount
+                    waiting: root.waitingCount
+                    idle: root.sessions.length - root.busyCount - root.waitingCount
+                    jobs: root.runningJobs
                 }
             }
         }

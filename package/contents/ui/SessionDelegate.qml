@@ -52,6 +52,13 @@ PlasmaComponents.ItemDelegate {
                     font.bold: true
                     elide: Text.ElideRight
                 }
+                Sparkline {
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 1.2
+                    values: del.session.spark || []
+                    barColor: del.statusColor
+                    PlasmaComponents.ToolTip { text: "Werkzeugaufrufe pro Minute, letzte 30 min" }
+                }
                 PlasmaComponents.Label {
                     text: del.statusText
                     color: del.statusColor
@@ -72,10 +79,26 @@ PlasmaComponents.ItemDelegate {
             RowLayout {
                 Layout.fillWidth: true
                 visible: del.plan.length > 0
-                PlasmaComponents.ProgressBar {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4
-                    from: 0; to: del.plan.length
-                    value: del.planDone
+                Row {
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                    spacing: 2
+                    Repeater {
+                        model: del.plan
+                        delegate: Rectangle {
+                            width: (Kirigami.Units.gridUnit * 6 - 2 * (del.plan.length - 1)) / del.plan.length
+                            height: Kirigami.Units.gridUnit * 0.4
+                            radius: 2
+                            color: modelData.status === "completed" ? Kirigami.Theme.positiveTextColor
+                                 : modelData.status === "in_progress" ? Kirigami.Theme.highlightColor
+                                 : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.2)
+                            SequentialAnimation on opacity {
+                                running: modelData.status === "in_progress" && del.session.status === "busy"
+                                loops: Animation.Infinite
+                                NumberAnimation { to: 0.4; duration: 700 }
+                                NumberAnimation { to: 1.0; duration: 700 }
+                            }
+                        }
+                    }
                 }
                 PlasmaComponents.Label {
                     Layout.fillWidth: true
@@ -84,6 +107,17 @@ PlasmaComponents.ItemDelegate {
                     font: Kirigami.Theme.smallFont
                     elide: Text.ElideRight
                     opacity: 0.8
+                }
+            }
+
+            // Hintergrundjobs
+            Repeater {
+                model: (del.session.jobs || []).filter(j => j.status === "running" || del.showDetails)
+                delegate: JobChip {
+                    Layout.fillWidth: true
+                    job: modelData
+                    now: del.now
+                    agoFn: del.agoFn
                 }
             }
 
