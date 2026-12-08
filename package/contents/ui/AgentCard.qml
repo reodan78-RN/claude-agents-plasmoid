@@ -161,6 +161,16 @@ Rectangle {
                 maximumLineCount: card.office ? 2 : 1
                 elide: Text.ElideRight
             }
+            PlasmaComponents.Label {
+                Layout.fillWidth: true
+                visible: card.level >= 1 && card.session.context > 0 && (!card.mini || card.opened)
+                horizontalAlignment: card.layoutMode === "list" ? Text.AlignLeft : Text.AlignHCenter
+                text: "Kontext " + Math.round((card.session.context || 0) / 1000) + " k"
+                font: Kirigami.Theme.smallFont
+                color: card.session.context >= 150000 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
+                opacity: card.session.context >= 150000 ? 1 : 0.6
+                elide: Text.ElideRight
+            }
             RowLayout {
                 Layout.fillWidth: true
                 visible: card.level >= 1 && card.plan.length > 0 && (!card.mini || card.opened)

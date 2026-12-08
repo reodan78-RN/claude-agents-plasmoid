@@ -102,7 +102,7 @@ def apply_plan(info, inp):
         plan[inp["start"] - 1]["status"] = "in_progress"
 
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "claude-agents-plasmoid")
 
 
@@ -147,12 +147,17 @@ def transcript_info(path):
     info = state.get("info") or {"activity": "", "activityTs": 0, "prompt": "", "plan": [], "model": ""}
     info.setdefault("jobs", {})
     info.setdefault("buckets", {})
+    info.setdefault("usage", {})
+    info.setdefault("context", 0)
+    before = state.get("offset")
     for d in read_new_lines(path, state):
         update_info(info, d)
     prune(info)
     state["info"] = info
+    if state.get("offset") == before:  # nichts Neues: Cache nicht neu schreiben
+        return info
     try:
-        tmp = cache_file + ".tmp"
+        tmp = f"{cache_file}.{os.getpid()}.tmp"
         json.dump(state, open(tmp, "w"))
         os.replace(tmp, cache_file)
     except OSError:
@@ -165,8 +170,9 @@ def update_info(info, d):
     ts = parse_ts(d.get("timestamp"))
     msg = d.get("message") or {}
     if t == "assistant":
-        if msg.get("model"):
+        if msg.get("model") and msg["model"] != "<synthetic>":
             info["model"] = msg["model"]
+        track_usage(info, d, msg, ts)
         for c in msg.get("content") or []:
             if not isinstance(c, dict):
                 continue
@@ -248,9 +254,110 @@ def apply_notification(info, text, ts):
                     j["end"] = ts
 
 
+def track_usage(info, d, msg, ts):
+    """Tokenverbrauch je Antwort. Eine Antwort steht in mehreren Zeilen, daher nach ID."""
+    u = msg.get("usage")
+    mid = msg.get("id")
+    if not u or not mid or msg.get("model") == "<synthetic>":
+        return
+    n = lambda k, src=u: src.get(k) or 0
+    fresh, write, read, out = (n("input_tokens"), n("cache_creation_input_tokens"),
+                               n("cache_read_input_tokens"), n("output_tokens"))
+    long_write = n("ephemeral_1h_input_tokens", u.get("cache_creation") or {})
+    # Grob wie in der API-Preisliste gewichtet (Eingabe = 1)
+    weighted = fresh + 1.25 * (write - long_write) + 2 * long_write + 0.1 * read + 5 * out
+    info["usage"][mid] = [ts, msg.get("model", ""), fresh, write, read, out, round(weighted)]
+    if fresh + write + read:
+        info["context"] = fresh + write + read
+
+
+def collect_usage(now):
+    """Alle Antworten der letzten 24 h, auch aus beendeten Sessions und Subagenten."""
+    root = os.path.join(CLAUDE, "projects")
+    merged = {}  # message-id -> (Eintrag, Subagent?, sessionId); entfernt Duplikate
+    for pattern, is_sub in (("*/*.jsonl", False), ("*/*/subagents/*.jsonl", True)):
+        for path in glob.glob(os.path.join(root, pattern)):
+            try:
+                if os.path.getmtime(path) < now - 86400:
+                    continue
+            except OSError:
+                continue
+            sid = path.split(os.sep)[-3] if is_sub else os.path.basename(path)[:-len(".jsonl")]
+            for mid, u in transcript_info(path)["usage"].items():
+                if u[0] > now - 86400:
+                    merged.setdefault(mid, (u, is_sub, sid))
+    return list(merged.values())
+
+
+def summarize(entries, now):
+    def total(items):
+        t = {"input": 0, "cacheWrite": 0, "cacheRead": 0, "output": 0, "weighted": 0, "requests": len(items)}
+        for u, _, _ in items:
+            for key, value in zip(("input", "cacheWrite", "cacheRead", "output", "weighted"), u[2:]):
+                t[key] += value
+        read_total = t["input"] + t["cacheWrite"] + t["cacheRead"]
+        t["cacheHit"] = t["cacheRead"] / read_total if read_total else 0
+        return t
+
+    recent = [e for e in entries if e[0][0] > now - 5 * 3600]
+    hours = [0] * 24
+    for u, _, _ in entries:
+        age = int((now - u[0]) // 3600)
+        if 0 <= age < 24:
+            hours[23 - age] += u[6]
+    models, sessions = {}, {}
+    sub = 0
+    for u, is_sub, sid in recent:
+        models[u[1]] = models.get(u[1], 0) + u[6]
+        sessions[sid] = sessions.get(sid, 0) + u[6]
+        sub += u[6] if is_sub else 0
+    five = total(recent)
+    w = five["weighted"] or 1
+    return {
+        "fiveHours": five,
+        "day": total(entries),
+        "hours": hours,
+        "models": sorted(({"model": m.replace("claude-", ""), "share": v / w} for m, v in models.items()),
+                         key=lambda x: -x["share"]),
+        "subagentShare": sub / w,
+        # Cache großteils neu geschrieben statt gelesen (Pause, Modellwechsel, Neustart)
+        "rebuilds": sum(1 for u, is_sub, _ in recent if not is_sub and u[3] > 50000 and u[3] > u[4]),
+        "bySession": sessions,
+    }
+
+
+def tips(usage, sessions):
+    """Hinweise aus den gemessenen Werten, wichtigste zuerst."""
+    out = []
+    k = lambda n: f"{round(n / 1000)}k"
+    for s in sorted(sessions, key=lambda x: -x["context"]):
+        if s["context"] < 150000:
+            break
+        name = short(s["name"], 32)
+        action = "vor dem Weitermachen /compact" if s["status"] == "idle" else "/compact beim nächsten Haltepunkt"
+        out.append(f"„{name}“ trägt {k(s['context'])} Kontext, jeder Schritt liest ihn erneut: "
+                   f"{action}, für neue Aufgaben eine neue Session.")
+        if len(out) == 2:
+            break
+    if usage["rebuilds"] >= 3:
+        out.append(f"{usage['rebuilds']}× wurde in 5 h ein großer Cache neu aufgebaut. Große Sessions nach "
+                   "langen Pausen oder Modellwechsel lieber frisch beginnen.")
+    if usage["subagentShare"] > 0.35:
+        out.append(f"Subagenten machen {usage['subagentShare']:.0%} des Verbrauchs aus: nur für größere "
+                   "Teilaufgaben einsetzen, wenn möglich mit kleinerem Modell.")
+    big = sum(m["share"] for m in usage["models"] if m["model"].startswith(("opus", "fable", "mythos")))
+    if big > 0.5:
+        out.append(f"{big:.0%} laufen auf großen Modellen. Für Routinearbeit reicht oft Sonnet oder Haiku.")
+    busy = sum(1 for s in sessions if s["status"] == "busy")
+    if busy >= 3:
+        out.append(f"{busy} Sessions arbeiten gleichzeitig, das leert das Limit entsprechend schneller.")
+    return out
+
+
 def prune(info):
     now = time.time()
     info["buckets"] = {k: v for k, v in info["buckets"].items() if int(k) * 60 > now - 3600}
+    info["usage"] = {k: u for k, u in info["usage"].items() if u[0] > now - 86400}
     info["jobs"] = {
         k: j for k, j in info["jobs"].items()
         if not (j["status"] != "running" and j.get("end", 0) < now - 6 * 3600)
@@ -329,7 +436,7 @@ def main():
             continue
         sid = s.get("sessionId", "")
         matches = glob.glob(os.path.join(CLAUDE, "projects", "*", sid + ".jsonl"))
-        ti = {"activity": "", "activityTs": 0, "prompt": "", "plan": [], "model": ""}
+        ti = {"activity": "", "activityTs": 0, "prompt": "", "plan": [], "model": "", "context": 0}
         subs = []
         if matches:
             ti = transcript_info(matches[0])
@@ -352,12 +459,18 @@ def main():
             "prompt": ti["prompt"],
             "jobs": job_list(ti, sid, now),
             "spark": sparkline(ti, now),
+            "context": ti.get("context", 0),
             "plan": finish_plan(ti["plan"]) if s.get("status") != "busy" else ti["plan"],
             "subagents": subs,
         })
     order = {"busy": 0, "waiting": 1, "idle": 2}
     sessions.sort(key=lambda x: (order.get(x["status"], 3), -x["activityTs"]))
-    print(json.dumps({"now": now, "sessions": sessions}, ensure_ascii=False))
+    usage = summarize(collect_usage(now), now)
+    by_session = usage.pop("bySession")
+    for x in sessions:
+        x["used5h"] = by_session.get(x["sessionId"], 0)
+    usage["tips"] = tips(usage, sessions)
+    print(json.dumps({"now": now, "sessions": sessions, "usage": usage}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

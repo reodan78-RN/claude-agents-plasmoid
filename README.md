@@ -11,6 +11,7 @@ Built with Claude Code. Free, open source (MIT), runs entirely locally, nothing 
 - Segmented plan progress bar (done / current / pending steps)
 - Background jobs (`run_in_background` Bash commands and Monitors) as chips with a running/done/failed/stopped state, runtime and last output line
 - Running subagents with their current activity, shown as small helper figures
+- Usage panel: weighted token consumption (5 h / 24 h), output, cache hit rate, 24 h history, model and subagent share, context size per session, and data-driven tips to save tokens. This is computed from local transcripts; it is not your plan limit.
 - Every session is a little animated agent acting out what it does (reading, typing, terminal, searching, web, planning, talking, waiting, sleeping)
 
 ## Settings

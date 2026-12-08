@@ -13,6 +13,7 @@ PlasmoidItem {
     property var sessions: []
     property real now: Date.now() / 1000
     property string error: ""
+    property var usage: null
     property var byId: ({})          // sessionId -> Session
     property var visibleIds: []      // nur neu gesetzt, wenn sich Menge/Reihenfolge ändert
     property var openedIds: ({})     // per Klick aufgeklappte Karten
@@ -61,6 +62,7 @@ PlasmoidItem {
                 root.now = res.now
                 root.error = ""
                 root.refreshModel()
+                root.usage = res.usage || null
             } catch (e) {
                 root.error = "Ungültige Ausgabe: " + e
             }
@@ -121,7 +123,7 @@ PlasmoidItem {
         Layout.minimumWidth: Kirigami.Units.gridUnit * 22
         Layout.preferredWidth: Kirigami.Units.gridUnit * 28
         Layout.minimumHeight: Kirigami.Units.gridUnit * 12
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 30
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 34
 
         header: PlasmaExtras.PlasmoidHeading {
             ColumnLayout {
@@ -150,6 +152,19 @@ PlasmoidItem {
                     waiting: root.waitingCount
                     idle: root.sessions.length - root.busyCount - root.waitingCount
                     jobs: root.runningJobs
+                }
+                Kirigami.Separator {
+                    Layout.fillWidth: true
+                    visible: usagePanel.visible
+                }
+                UsagePanel {
+                    id: usagePanel
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.smallSpacing
+                    Layout.rightMargin: Kirigami.Units.smallSpacing
+                    visible: Plasmoid.configuration.showUsage
+                    usage: root.usage
+                    showTips: Plasmoid.configuration.showTips
                 }
             }
         }
