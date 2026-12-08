@@ -51,6 +51,25 @@ def describe_tool(name, inp):
     return name
 
 
+def tool_kind(name):
+    """Grobe Tätigkeitsart, bestimmt die Pose der Agentenfigur."""
+    if name == "Read":
+        return "read"
+    if name in ("Edit", "Write", "NotebookEdit"):
+        return "write"
+    if name in ("Bash", "Monitor", "TaskStop"):
+        return "shell"
+    if name in ("Grep", "Glob", "ToolSearch"):
+        return "search"
+    if name in ("WebSearch", "WebFetch") or "rowser" in name or "chrome" in name:
+        return "web"
+    if name in ("Agent", "Task", "SendMessage"):
+        return "delegate"
+    if name.endswith("update_plan") or name.startswith("Task") or name == "TodoWrite":
+        return "plan"
+    return "tool"
+
+
 def parse_ts(ts):
     if not ts:
         return 0
@@ -83,7 +102,7 @@ def apply_plan(info, inp):
         plan[inp["start"] - 1]["status"] = "in_progress"
 
 
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "claude-agents-plasmoid")
 
 
@@ -154,12 +173,14 @@ def update_info(info, d):
             if c.get("type") == "tool_use":
                 info["activity"] = describe_tool(c.get("name", ""), c.get("input"))
                 info["activityTs"] = ts
+                info["kind"] = tool_kind(c.get("name", ""))
                 info["buckets"][str(int(ts // 60))] = info["buckets"].get(str(int(ts // 60)), 0) + 1
                 if str(c.get("name", "")).endswith("update_plan"):
                     apply_plan(info, c.get("input") or {})
                 track_job(info, c, ts)
             elif c.get("type") == "text" and c.get("text", "").strip():
                 info["activity"] = "Antwortet: " + short(c["text"], 70)
+                info["kind"] = "talk"
                 info["activityTs"] = ts
     note = None
     if t == "queue-operation" and d.get("operation") == "enqueue":
@@ -194,6 +215,7 @@ def update_info(info, d):
         text = text.strip()
         if text and not text.startswith("<"):
             info["prompt"] = short(text, 120)
+            info["kind"] = "think"
 
 
 def track_job(info, c, ts):
@@ -282,6 +304,7 @@ def subagents(session_dir, now):
             "type": meta.get("agentType", ""),
             "model": meta.get("model", ""),
             "activity": ti.get("activity", ""),
+            "kind": ti.get("kind", "think"),
             "lastSeen": mtime,
         })
     return result
@@ -324,6 +347,7 @@ def main():
             "kind": s.get("kind", ""),
             "model": ti["model"],
             "activity": ti["activity"],
+            "kind": ti.get("kind", "think"),
             "activityTs": ti["activityTs"],
             "prompt": ti["prompt"],
             "jobs": job_list(ti, sid, now),

@@ -13,11 +13,27 @@ PlasmoidItem {
     property var sessions: []
     property real now: Date.now() / 1000
     property string error: ""
+    property var byId: ({})          // sessionId -> Session
+    property var visibleIds: []      // nur neu gesetzt, wenn sich Menge/Reihenfolge ändert
+    property var openedIds: ({})     // per Klick aufgeklappte Karten
     readonly property int busyCount: sessions.filter(s => s.status === "busy").length
     readonly property int waitingCount: sessions.filter(s => s.status === "waiting").length
     readonly property int runningJobs: sessions.reduce((n, s) => n + (s.jobs || []).filter(j => j.status === "running").length, 0)
-    readonly property var visibleSessions: Plasmoid.configuration.showIdle
-        ? sessions : sessions.filter(s => s.status !== "idle")
+    readonly property bool showIdle: Plasmoid.configuration.showIdle
+    onShowIdleChanged: refreshModel()
+
+    function refreshModel() {
+        const map = {}
+        sessions.forEach(s => map[s.sessionId] = s)
+        byId = map
+        const ids = sessions.filter(s => showIdle || s.status !== "idle").map(s => s.sessionId)
+        if (ids.join() !== visibleIds.join()) visibleIds = ids
+    }
+    function toggle(id) {
+        const o = Object.assign({}, openedIds)
+        o[id] = !o[id]
+        openedIds = o
+    }
     readonly property string scriptPath: Qt.resolvedUrl("../code/claude_status.py").toString().replace("file://", "")
     readonly property string command: "python3 '" + scriptPath + "'"
 
@@ -28,24 +44,6 @@ PlasmoidItem {
         : busyCount + " arbeiten, " + waitingCount + " warten, "
           + (sessions.length - busyCount - waitingCount) + " untätig"
           + (runningJobs > 0 ? ", " + runningJobs + " Hintergrundjobs" : "")
-
-    function statusColor(st) {
-        if (st === "busy") return Kirigami.Theme.positiveTextColor
-        if (st === "waiting") return Kirigami.Theme.neutralTextColor
-        if (st === "idle") return Kirigami.Theme.disabledTextColor
-        return Kirigami.Theme.negativeTextColor
-    }
-    function statusText(st) {
-        return ({ busy: "arbeitet", waiting: "wartet auf Eingabe", idle: "untätig" })[st] || st
-    }
-    function ago(ts) {
-        if (!ts) return ""
-        const d = Math.max(0, Math.round(now - ts))
-        if (d < 60) return "vor " + d + " s"
-        if (d < 3600) return "vor " + Math.round(d / 60) + " min"
-        if (d < 86400) return "vor " + Math.round(d / 3600) + " h"
-        return "vor " + Math.round(d / 86400) + " d"
-    }
 
     P5Support.DataSource {
         id: executable
@@ -62,6 +60,7 @@ PlasmoidItem {
                 root.sessions = res.sessions
                 root.now = res.now
                 root.error = ""
+                root.refreshModel()
             } catch (e) {
                 root.error = "Ungültige Ausgabe: " + e
             }
@@ -143,6 +142,7 @@ PlasmoidItem {
                     }
                 }
                 StatusBar {
+                    visible: Plasmoid.configuration.showStatusBar
                     Layout.fillWidth: true
                     Layout.leftMargin: Kirigami.Units.smallSpacing
                     Layout.rightMargin: Kirigami.Units.smallSpacing
@@ -155,32 +155,54 @@ PlasmoidItem {
         }
 
         PlasmaComponents.ScrollView {
+            id: scroll
             anchors.fill: parent
+            contentWidth: availableWidth
+            PlasmaComponents.ScrollBar.horizontal.policy: PlasmaComponents.ScrollBar.AlwaysOff
 
-            ListView {
-                id: list
-                model: root.visibleSessions
+            Flow {
+                id: floor
+                width: scroll.availableWidth
                 spacing: Kirigami.Units.smallSpacing
-                clip: true
+                padding: Kirigami.Units.smallSpacing
 
-                PlasmaExtras.PlaceholderMessage {
-                    anchors.centerIn: parent
-                    width: parent.width - Kirigami.Units.gridUnit * 4
-                    visible: list.count === 0
-                    iconName: root.error ? "dialog-error" : "checkmark"
-                    text: root.error ? "Fehler beim Abrufen" : "Keine aktiven Claude-Sessions"
-                    explanation: root.error
-                }
+                readonly property string mode: Plasmoid.configuration.layoutMode
+                readonly property real inner: width - 2 * padding
+                // Mindestbreite je Karte, daraus ergibt sich die Spaltenzahl
+                readonly property real minCard: mode === "list" ? inner
+                    : mode === "mini" ? Plasmoid.configuration.figureSize + Kirigami.Units.gridUnit
+                    : Math.max(Plasmoid.configuration.figureSize + Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 11)
+                readonly property int columns: Math.max(1, Math.floor((inner + spacing) / (minCard + spacing)))
+                readonly property real cardWidth: Math.floor((inner - (columns - 1) * spacing) / columns)
 
-                delegate: SessionDelegate {
-                    width: list.width
-                    session: modelData
-                    now: root.now
-                    statusColor: root.statusColor(modelData.status)
-                    statusText: root.statusText(modelData.status)
-                    agoFn: root.ago
+                Repeater {
+                    model: root.visibleIds
+                    AgentCard {
+                        // aufgeklappte Mini-Karten nutzen die ganze Breite
+                        width: floor.mode === "mini" && opened ? floor.inner : floor.cardWidth
+                        session: root.byId[modelData] || ({})
+                        now: root.now
+                        layoutMode: floor.mode
+                        detailLevel: Plasmoid.configuration.detailLevel
+                        opened: !!root.openedIds[modelData]
+                        character: Plasmoid.configuration.character
+                        palette: Plasmoid.configuration.palette
+                        figureSize: Plasmoid.configuration.figureSize
+                        animate: Plasmoid.configuration.animate && (root.expanded || Plasmoid.formFactor === PlasmaCore.Types.Planar)
+                        showDesk: Plasmoid.configuration.showDesk
+                        onToggled: root.toggle(modelData)
+                    }
                 }
             }
+        }
+
+        PlasmaExtras.PlaceholderMessage {
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.gridUnit * 4
+            visible: root.visibleIds.length === 0
+            iconName: root.error ? "dialog-error" : "checkmark"
+            text: root.error ? "Fehler beim Abrufen" : "Keine aktiven Claude-Sessions"
+            explanation: root.error
         }
     }
 }

@@ -49,13 +49,13 @@ ColumnLayout {
         spacing: Kirigami.Units.largeSpacing
         Repeater {
             model: [
-                { n: bar.busy, label: "arbeiten", c: Kirigami.Theme.positiveTextColor },
-                { n: bar.waiting, label: "warten", c: Kirigami.Theme.neutralTextColor },
-                { n: bar.idle, label: "untätig", c: Kirigami.Theme.disabledTextColor }
+                { n: bar.busy, label: "arbeiten", c: "positive" },
+                { n: bar.waiting, label: "warten", c: "neutral" },
+                { n: bar.idle, label: "untätig", c: "disabled" }
             ]
             delegate: RowLayout {
                 spacing: 4
-                Rectangle { width: 8; height: 8; radius: 4; color: modelData.c }
+                Rectangle { width: 8; height: 8; radius: 4; color: Kirigami.Theme[modelData.c + "TextColor"] }
                 PlasmaComponents.Label {
                     text: modelData.n + " " + modelData.label
                     font: Kirigami.Theme.smallFont

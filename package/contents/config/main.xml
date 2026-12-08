@@ -6,5 +6,13 @@
   <group name="General">
     <entry name="interval" type="Int"><default>2</default></entry>
     <entry name="showIdle" type="Bool"><default>true</default></entry>
+    <entry name="layoutMode" type="String"><default>office</default></entry>
+    <entry name="detailLevel" type="Int"><default>1</default></entry>
+    <entry name="character" type="String"><default>robot</default></entry>
+    <entry name="palette" type="String"><default>status</default></entry>
+    <entry name="figureSize" type="Int"><default>80</default></entry>
+    <entry name="animate" type="Bool"><default>true</default></entry>
+    <entry name="showDesk" type="Bool"><default>true</default></entry>
+    <entry name="showStatusBar" type="Bool"><default>true</default></entry>
   </group>
 </kcfg>

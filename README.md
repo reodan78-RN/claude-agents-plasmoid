@@ -10,7 +10,15 @@ Built with Claude Code. Free, open source (MIT), runs entirely locally, nothing 
 - Per session: status dot, current activity, activity sparkline (tool calls per minute, last 30 min)
 - Segmented plan progress bar (done / current / pending steps)
 - Background jobs (`run_in_background` Bash commands and Monitors) as chips with a running/done/failed/stopped state, runtime and last output line
-- Running subagents with their current activity
+- Running subagents with their current activity, shown as small helper figures
+- Every session is a little animated agent acting out what it does (reading, typing, terminal, searching, web, planning, talking, waiting, sleeping)
+
+## Settings
+
+Right-click the widget → Configure: layout (office tiles / list / mini), detail level (minimal / normal / full),
+figure style (robot / blob / cat), colors, figure size, desk, animations, status bar, idle sessions, refresh interval.
+Click a card to expand it to full detail. After an update, restart the shell:
+`systemctl --user restart plasma-plasmashell.service`
 
 ## Requirements
 

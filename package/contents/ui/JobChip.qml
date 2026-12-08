@@ -8,7 +8,6 @@ Rectangle {
     id: chip
     property var job
     property real now
-    property var agoFn
 
     readonly property color col: job.status === "running" ? Kirigami.Theme.highlightColor
         : job.status === "done" ? Kirigami.Theme.positiveTextColor
