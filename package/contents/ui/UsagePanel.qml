@@ -9,6 +9,7 @@ ColumnLayout {
     id: panel
 
     property var usage: null
+    property var quota: null
     property bool showTips: true
     property bool allTips: false
 
@@ -42,6 +43,92 @@ ColumnLayout {
         HoverHandler { id: tileHover }
         PlasmaComponents.ToolTip.visible: tileHover.hovered && hint !== ""
         PlasmaComponents.ToolTip.text: hint
+    }
+
+    function remaining(ts) {
+        const s = Math.max(0, ts - Date.now() / 1000)
+        const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60)
+        return d > 0 ? d + " d " + h + " h" : h > 0 ? h + " h " + m + " min" : m + " min"
+    }
+
+    // Eine Zeile je Anbieter: Name, Balken für 5-h-Fenster und Woche
+    component QuotaRow: RowLayout {
+        id: row
+        property string title
+        property var info: null        // {primary, secondary, plan, asOf} oder null
+        property string missing: ""
+        spacing: Kirigami.Units.smallSpacing
+
+        PlasmaComponents.Label {
+            text: row.title
+            font.bold: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 3.2
+        }
+        PlasmaComponents.Label {
+            visible: !row.info
+            Layout.fillWidth: true
+            text: row.missing
+            font: Kirigami.Theme.smallFont
+            opacity: 0.6
+            elide: Text.ElideRight
+        }
+        QuotaBar { visible: !!row.info && !!row.info.primary; Layout.fillWidth: true; caption: "5 h"; win: row.info ? row.info.primary : null }
+        QuotaBar { visible: !!row.info && !!row.info.secondary; Layout.fillWidth: true; caption: "Woche"; win: row.info ? row.info.secondary : null }
+    }
+
+    component QuotaBar: ColumnLayout {
+        id: qb
+        property string caption
+        property var win: null
+        readonly property real used: win ? Math.min(100, win.used) : 0
+        spacing: 1
+        RowLayout {
+            Layout.fillWidth: true
+            PlasmaComponents.Label { text: qb.caption + " · " + Math.round(qb.used) + " %"; font: Kirigami.Theme.smallFont }
+            Item { Layout.fillWidth: true }
+            PlasmaComponents.Label {
+                text: qb.win && qb.win.resetsAt ? "↻ " + panel.remaining(qb.win.resetsAt) : ""
+                font: Kirigami.Theme.smallFont
+                opacity: 0.6
+            }
+        }
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.round(Kirigami.Units.gridUnit * 0.4)
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: Kirigami.Theme.textColor
+                opacity: 0.15
+            }
+            Rectangle {
+                width: parent.width * qb.used / 100
+                height: parent.height
+                radius: height / 2
+                color: qb.used >= 90 ? Kirigami.Theme.negativeTextColor
+                     : qb.used >= 70 ? Kirigami.Theme.neutralTextColor
+                     : Kirigami.Theme.positiveTextColor
+            }
+        }
+        HoverHandler { id: qbHover }
+        PlasmaComponents.ToolTip.visible: qbHover.hovered && !!qb.win
+        PlasmaComponents.ToolTip.text: qb.win ? Math.round(qb.win.used) + " % verbraucht, Zurücksetzung in "
+                                                + panel.remaining(qb.win.resetsAt) : ""
+    }
+
+    QuotaRow {
+        Layout.fillWidth: true
+        visible: !!panel.quota
+        title: "Claude"
+        info: panel.quota ? panel.quota.claude : null
+        missing: "Kontingent unbekannt – Statusline-Helper einrichten (siehe README)"
+    }
+    QuotaRow {
+        Layout.fillWidth: true
+        visible: !!panel.quota
+        title: "Codex"
+        info: panel.quota ? panel.quota.codex : null
+        missing: "keine Codex-Daten gefunden"
     }
 
     RowLayout {

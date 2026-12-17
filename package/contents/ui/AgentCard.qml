@@ -255,7 +255,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: (card.session.cwd || "")
                           + (card.session.model ? " · " + card.session.model.replace("claude-", "") : "")
-                          + " · PID " + (card.session.pid || "?")
+                          + (card.session.agent === "codex" ? " · Codex" : " · PID " + (card.session.pid || "?"))
                           + " · seit " + card.dur(card.session.startedAt)
                     font: Kirigami.Theme.smallFont
                     wrapMode: Text.Wrap

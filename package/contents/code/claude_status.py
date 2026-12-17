@@ -3,6 +3,7 @@
 import glob
 import json
 import os
+import sys
 import re
 import time
 
@@ -470,7 +471,20 @@ def main():
     for x in sessions:
         x["used5h"] = by_session.get(x["sessionId"], 0)
     usage["tips"] = tips(usage, sessions)
-    print(json.dumps({"now": now, "sessions": sessions, "usage": usage}, ensure_ascii=False))
+    for x in sessions:
+        x["agent"] = "claude"
+    codex_sessions, codex_quota = [], None
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import codex_status
+        codex_sessions, codex_quota = codex_status.collect(now)
+        claude_quota = codex_status.claude_quota(now)
+    except Exception:
+        claude_quota = None
+    sessions += codex_sessions
+    sessions.sort(key=lambda x: (order.get(x["status"], 3), -x["activityTs"]))
+    quota = {"claude": claude_quota, "codex": codex_quota}
+    print(json.dumps({"now": now, "sessions": sessions, "usage": usage, "quota": quota}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

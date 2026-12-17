@@ -14,6 +14,7 @@ PlasmoidItem {
     property real now: Date.now() / 1000
     property string error: ""
     property var usage: null
+    property var quota: null
     property var byId: ({})          // sessionId -> Session
     property var visibleIds: []      // nur neu gesetzt, wenn sich Menge/Reihenfolge ändert
     property var openedIds: ({})     // per Klick aufgeklappte Karten
@@ -63,6 +64,7 @@ PlasmoidItem {
                 root.error = ""
                 root.refreshModel()
                 root.usage = res.usage || null
+                root.quota = res.quota || null
             } catch (e) {
                 root.error = "Ungültige Ausgabe: " + e
             }
@@ -164,6 +166,7 @@ PlasmoidItem {
                     Layout.rightMargin: Kirigami.Units.smallSpacing
                     visible: Plasmoid.configuration.showUsage
                     usage: root.usage
+                    quota: Plasmoid.configuration.showQuota ? root.quota : null
                     showTips: Plasmoid.configuration.showTips
                 }
             }

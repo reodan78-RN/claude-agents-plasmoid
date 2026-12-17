@@ -15,6 +15,7 @@
     <entry name="showDesk" type="Bool"><default>true</default></entry>
     <entry name="showStatusBar" type="Bool"><default>true</default></entry>
     <entry name="showUsage" type="Bool"><default>true</default></entry>
+    <entry name="showQuota" type="Bool"><default>true</default></entry>
     <entry name="showTips" type="Bool"><default>true</default></entry>
   </group>
 </kcfg>

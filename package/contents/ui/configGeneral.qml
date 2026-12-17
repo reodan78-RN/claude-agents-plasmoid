@@ -16,6 +16,7 @@ KCM.SimpleKCM {
     property alias cfg_showDesk: deskCheck.checked
     property alias cfg_showStatusBar: barCheck.checked
     property alias cfg_showUsage: usageCheck.checked
+    property alias cfg_showQuota: quotaCheck.checked
     property alias cfg_showTips: tipsCheck.checked
     property alias cfg_showIdle: idleCheck.checked
     property alias cfg_interval: intervalSpin.value
@@ -57,6 +58,7 @@ KCM.SimpleKCM {
         }
         QQC2.CheckBox { id: barCheck; Kirigami.FormData.label: "Statusbalken:"; text: "im Kopf anzeigen" }
         QQC2.CheckBox { id: usageCheck; Kirigami.FormData.label: "Verbrauch:"; text: "im Kopf anzeigen" }
+        QQC2.CheckBox { id: quotaCheck; Kirigami.FormData.label: "Kontingent:"; text: "Claude- und Codex-Limits anzeigen"; enabled: usageCheck.checked }
         QQC2.CheckBox { id: tipsCheck; Kirigami.FormData.label: "Spar-Tipps:"; text: "anzeigen"; enabled: usageCheck.checked }
         QQC2.CheckBox { id: idleCheck; Kirigami.FormData.label: "Untätige Sessions:"; text: "anzeigen" }
 
