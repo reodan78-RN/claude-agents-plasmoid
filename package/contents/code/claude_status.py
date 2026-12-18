@@ -27,7 +27,7 @@ def short(s, n=90):
 
 
 def describe_tool(name, inp):
-    inp = inp or {}
+    inp = inp if isinstance(inp, dict) else {}
     base = lambda p: os.path.basename(str(p)) if p else ""
     if name == "Bash":
         return "Shell: " + short(inp.get("description") or inp.get("command", ""))
@@ -43,8 +43,8 @@ def describe_tool(name, inp):
     if name in ("WebFetch",):
         return "Lädt Webseite"
     if name.endswith("update_plan"):
-        items = inp.get("items") or []
-        cur = next((i["content"] for i in items if i.get("status") == "in_progress"), None)
+        items = [i for i in (inp.get("items") or []) if isinstance(i, dict)]
+        cur = next((i.get("content") for i in items if i.get("status") == "in_progress"), None)
         return "Plan: " + short(cur) if cur else "Aktualisiert Plan"
     if name.startswith("mcp__"):
         parts = name.split("__")
@@ -83,11 +83,17 @@ def parse_ts(ts):
 
 def apply_plan(info, inp):
     plan = info["plan"]
-    if inp.get("items"):
-        info["plan"] = [{"content": i.get("content", ""), "status": i.get("status", "")} for i in inp["items"]]
+    if not isinstance(inp, dict):
+        return
+    if isinstance(inp.get("items"), list) and inp["items"]:
+        info["plan"] = [
+            {"content": i.get("content", ""), "status": i.get("status", "")} if isinstance(i, dict)
+            else {"content": str(i), "status": "pending"}
+            for i in inp["items"]
+        ]
         return
     for n in inp.get("done") or []:
-        if 0 < n <= len(plan):
+        if isinstance(n, int) and 0 < n <= len(plan):
             plan[n - 1]["status"] = "completed"
     if inp.get("advance"):
         cur = next((i for i in plan if i["status"] == "in_progress"), None)
@@ -96,7 +102,7 @@ def apply_plan(info, inp):
         nxt = next((i for i in plan if i["status"] == "pending"), None)
         if nxt:
             nxt["status"] = "in_progress"
-    if inp.get("start") and 0 < inp["start"] <= len(plan):
+    if isinstance(inp.get("start"), int) and 0 < inp["start"] <= len(plan):
         for i in plan:
             if i["status"] == "in_progress":
                 i["status"] = "completed"
@@ -440,8 +446,11 @@ def main():
         ti = {"activity": "", "activityTs": 0, "prompt": "", "plan": [], "model": "", "context": 0}
         subs = []
         if matches:
-            ti = transcript_info(matches[0])
-            subs = subagents(matches[0][: -len(".jsonl")], now)
+            try:  # ein defektes Transkript darf nicht die ganze Anzeige lahmlegen
+                ti = transcript_info(matches[0])
+                subs = subagents(matches[0][: -len(".jsonl")], now)
+            except Exception:
+                ti = dict(ti, activity="(Transkript nicht lesbar)")
         cwd = s.get("cwd", "")
         sessions.append({
             "pid": pid,
